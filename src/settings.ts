@@ -1,5 +1,5 @@
-import { PluginSettingTab, type SettingDefinitionItem } from 'obsidian';
-import { sponsorsSettingItems } from './license/github-obsidian';
+import { PluginSettingTab, type SettingDefinitionItem, type Setting } from 'obsidian';
+import { sponsorsSettingItems, proNoticeKind, renderProValueCard } from './license/github-obsidian';
 import { DEFAULT_LAYOUT, validateLayout, type Layout } from './importer';
 import { PRO_UI } from './pro';
 import type RemNoteJsonImportPlugin from './main';
@@ -32,7 +32,7 @@ export class ImportSettingTab extends PluginSettingTab {
   return [
    { name: 'Default import folder', desc: 'Each import needs a new folder. Change the folder in the import window if it exists.', control: { type: 'text', key: 'folder', defaultValue: DEFAULT_LAYOUT.folder } },
    { name: 'Local import data', desc: 'Presets and the last complete import snapshot are stored in this vault’s plugin data. The snapshot contains source records.', render: setting => { setting.addButton(button => button.setButtonText('Clear snapshot').onClick(async () => { this.importer.settings.snapshot = null; await this.importer.saveSettings(); this.update(); })); } },
-   ...(this.importer.pro ? sponsorsSettingItems(this.importer.pro, PRO_UI) : []),
+   { name: 'Pro catalog value', visible: () => !this.importer.pro || proNoticeKind(this.importer.pro) === 'pitch', render: (setting: Setting) => { setting.settingEl.empty(); renderProValueCard(setting.settingEl, { pluginId: 'remnote-json-import', surface: 'settings', detail: PRO_UI.proSummary }); } }, ...(this.importer.pro ? sponsorsSettingItems(this.importer.pro, PRO_UI) : []),
   ];
  }
  async setControlValue(key: string, value: unknown): Promise<void> {
