@@ -4,8 +4,10 @@ import { importReport, type ImportPlan } from './importer';
 export interface WriteResult { written: string[]; complete: boolean; error?: string; reportWritten: boolean }
 /** Writes only into a new folder. A failure keeps written notes and attempts a report. */
 export async function writeImport(vault: Pick<Vault, 'getAbstractFileByPath' | 'createFolder' | 'create'>, plan: ImportPlan): Promise<WriteResult> {
- const parts = plan.folder.split('/');
- if (vault.getAbstractFileByPath(plan.folder)) throw new Error('The destination exists. Use a new folder.');
+ const folder = normalizePath(typeof plan.folder === 'string' ? plan.folder : '');
+ if (!folder || folder === '.' || folder === '/') throw new Error('Use a new vault folder without dot segments or reserved characters.');
+ const parts = folder.split('/');
+ if (vault.getAbstractFileByPath(folder)) throw new Error('The destination exists. Use a new folder.');
  for (let i = 1; i < parts.length; i++) {
   const path = parts.slice(0, i).join('/'); const found = vault.getAbstractFileByPath(path);
   if (found && !(found instanceof TFolder)) throw new Error(`A file blocks the folder ${path}.`);
@@ -18,7 +20,7 @@ export async function writeImport(vault: Pick<Vault, 'getAbstractFileByPath' | '
    const path = normalizePath(parts.slice(0, i).join('/'));
    if (!vault.getAbstractFileByPath(path)) await vault.createFolder(path);
   }
-  await vault.createFolder(plan.folder); ownedFolder = true;
+  await vault.createFolder(folder); ownedFolder = true;
   for (const note of plan.notes) {
    if (vault.getAbstractFileByPath(note.path)) throw new Error(`The output path exists: ${note.path}.`);
    await vault.create(note.path, note.content); written.push(note.path);

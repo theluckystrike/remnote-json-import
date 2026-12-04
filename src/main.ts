@@ -28,20 +28,29 @@ export default class RemNoteJsonImportPlugin extends Plugin {
    this.registerInterval(window.setInterval(() => void pro.refresh(), 6 * 60 * 60 * 1000));
   });
  }
- onunload(): void { for (const modal of [...this.modals]) modal.close(); resetPro(); }
+ onunload(): void {
+  for (const modal of [...this.modals]) {
+   try { modal.close(); } catch { /* Ignore modal cleanup errors during unload. */ }
+  }
+  this.modals.clear();
+  this.pro = null;
+  this.writing = false;
+  resetPro();
+ }
  openImport(): void { const modal = new ImportModal(this.app, this); this.modals.add(modal); modal.open(); }
  async loadSettings(): Promise<void> { this.settings = normalizeSettings(await this.loadData() as unknown); }
  async saveSettings(): Promise<void> { await this.saveData(this.settings); }
  requirePro(): void { if (!isPro()) throw new Error(proText('This is a Pro feature.')); }
  async savePreset(name: string, layout: Layout): Promise<void> {
-  this.requirePro(); const options = validateLayout(layout); const label = name.trim();
+  this.requirePro(); const options = validateLayout(layout); const label = typeof name === 'string' ? name.trim() : '';
   if (!label || label.length > 40) throw new Error('Use a preset name of 1 to 40 characters.');
   const presets = this.settings.presets.filter(p => p.name !== label);
   if (presets.length >= 10) throw new Error('There are 10 presets. Reuse a preset name to replace one.');
   this.settings.presets = [...presets, { name: label, layout: options }]; await this.saveSettings();
  }
  applyPreset(name: string): Layout {
-  this.requirePro(); const preset = this.settings.presets.find(p => p.name === name);
+  this.requirePro(); const label = typeof name === 'string' ? name : '';
+  const preset = this.settings.presets.find(p => p.name === label);
   if (!preset) throw new Error('Preset not found.');
   return validateLayout(preset.layout);
  }

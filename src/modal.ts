@@ -43,7 +43,7 @@ export class ImportModal extends Modal {
   })); });
   this.preview = el.createDiv({ cls: 'remnote-import-preview', attr: { 'aria-live': 'polite' } });
  }
- onClose(): void { this.importer.modals.delete(this); this.contentEl.empty(); }
+ onClose(): void { this.importer.modals.delete(this); this.rootsNotice = null; this.ready = false; this.busy = false; this.contentEl.empty(); }
  private async run(action: () => void | Promise<void>): Promise<void> { try { await action(); } catch (error) { new Notice(error instanceof Error ? error.message : String(error)); } }
  private async readFile(input: HTMLInputElement): Promise<void> {
   await this.run(async () => {
@@ -66,7 +66,7 @@ export class ImportModal extends Modal {
   const list = el.createEl('ul');
   for (const note of plan.notes.slice(0, 8)) list.createEl('li', { text: note.path });
   if (plan.notes.length > 8) el.createEl('p', { text: `${plan.notes.length - 8} more notes. The report lists written paths.` });
-  if (plan.warnings.length) { new Setting(el).setName('Import warnings').setHeading(); const warningList = el.createEl('ul'); for (const w of plan.warnings.slice(0, 8)) warningList.createEl('li', { text: `${w.id}: ${w.type} — ${w.detail}` }); if (plan.warnings.length > 8) el.createEl('p', { text: `${plan.warnings.length - 8} more warnings will be in the report.` }); }
+  if (plan.warnings.length) { new Setting(el).setName('Import warnings').setHeading(); const warningList = el.createEl('ul'); for (const w of plan.warnings.slice(0, 8)) warningList.createEl('li', { text: `${w.id}: ${w.type} - ${w.detail}` }); if (plan.warnings.length > 8) el.createEl('p', { text: `${plan.warnings.length - 8} more warnings will be in the report.` }); }
   if (plan.notes[0]) { new Setting(el).setName('First note as Markdown').setHeading(); el.createEl('pre', { text: plan.notes[0].content, cls: 'remnote-import-markdown' }); }
   this.ready = !exists && plan.notes.length > 0; this.importButton.setDisabled(!this.ready);
  }

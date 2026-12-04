@@ -12,9 +12,10 @@ const MAX_REMS = 25000;
 
 function hasControl(value: string): boolean { return [...value].some(c => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127); }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value); }
-export function escapeText(text: string): string { return text.replace(/\\/g, '\\\\').replace(/([`*_{}[\]<>#!|^~$%&])/g, '\\$1'); }
+export function escapeText(text: string): string { return (typeof text === 'string' ? text : '').replace(/\\/g, '\\\\').replace(/([`*_{}[\]<>#!|^~$%&])/g, '\\$1'); }
 export function safeName(value: string): string {
- let name = [...value.normalize('NFC')].map(c => hasControl(c) ? ' ' : c).join('').replace(/[<>:"/\\|?*#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/g, '');
+ const raw = typeof value === 'string' ? value.replace(/^\uFEFF/, '').replace(/\r\n?/g, ' ') : '';
+ let name = [...raw.normalize('NFC')].map(c => hasControl(c) ? ' ' : c).join('').replace(/[<>:"/\\|?*#^[\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[. ]+$/g, '');
  name = [...name].slice(0, 70).join('').trim();
  while (new TextEncoder().encode(name).byteLength > 160) name = [...name].slice(0, -1).join('');
  if (!name || /^\.+$/.test(name)) name = 'Untitled';
@@ -27,11 +28,13 @@ export function stableTag(id: string): string {
  return `${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`;
 }
 export function validateFolder(value: string): string {
+ if (typeof value !== 'string') throw new Error('Use a new vault folder without dot segments or reserved characters.');
  const s = value.trim().normalize('NFC');
  if (!s || hasControl(s) || s.startsWith('/') || /[\\<>:"|?*#^[\]]/.test(s) || s.split('/').some(p => !p || p.startsWith('.') || /[. ]$/.test(p) || /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\.|$)/i.test(p))) throw new Error('Use a new vault folder without dot segments or reserved characters.');
  return normalizePath(s);
 }
 export function validateLayout(value: Layout): Layout {
+ if (!object(value)) throw new Error('Use a valid import layout.');
  const folder = validateFolder(value.folder);
  if (typeof value.prefix !== 'string' || value.prefix.length > 40 || hasControl(value.prefix) || /[<>:"/\\|?*#^[\]]/.test(value.prefix)) throw new Error('Use a filename prefix of 40 characters or less without reserved characters.');
  if (!Array.isArray(value.groupRoots) || value.groupRoots.some(id => typeof id !== 'string')) throw new Error('Use source IDs for subtree roots.');
@@ -45,9 +48,12 @@ function canonical(value: unknown): string {
 function short(value: unknown): string { return canonical(value).slice(0, 500); }
 
 export function parseExport(text: string): { rems: Rem[]; warnings: Warning[] } {
+ if (typeof text !== 'string') throw new Error('The file is not valid JSON.');
  if (new TextEncoder().encode(text).byteLength > MAX_BYTES) throw new Error('The file is larger than 20 MiB. Export a smaller selection.');
+ const stripped = text.replace(/^\uFEFF/, '');
+ if (!stripped.trim()) throw new Error('The file is not valid JSON.');
  let data: unknown;
- try { data = JSON.parse(text.replace(/^\uFEFF/, '')) as unknown; } catch { throw new Error('The file is not valid JSON.'); }
+ try { data = JSON.parse(stripped) as unknown; } catch { throw new Error('The file is not valid JSON.'); }
  // Reject extreme source nesting before canonical snapshots use recursion.
  const nesting = [{ value: data, depth: 0 }];
  while (nesting.length) {
@@ -146,14 +152,16 @@ export function planImport(text: string, options: Layout = DEFAULT_LAYOUT): Impo
  const render = (value: unknown, id: string, depth = 0): string => {
   if (depth > 20) { warnings.push({ id, type: 'rich-text-depth', detail: 'Nested rich text exceeds 20 levels.' }); return '[Unsupported depth]'; }
   if (typeof value === 'string') {
-   if (value.includes('%LOCAL_FILE%')) { warnings.push({ id, type: 'media', detail: value.slice(0, 500) }); return '[Unsupported local file]'; }
-   return escapeText(value);
+   const normalized = value.replace(/\r\n?/g, '\n');
+   if (normalized.includes('%LOCAL_FILE%')) { warnings.push({ id, type: 'media', detail: normalized.slice(0, 500) }); return '[Unsupported local file]'; }
+   return escapeText(normalized);
   }
   if (Array.isArray(value)) return value.map(v => render(v, id, depth + 1)).join('');
   if (object(value)) {
    if (value.i === 'q' && typeof value._id === 'string') return link(value._id, id);
    if ((value.i === 'm' || value.i === 'text' || value.i === undefined) && typeof value.text === 'string') {
-    const whitespace = /^(\s*)([\s\S]*?)(\s*)$/.exec(value.text)!;
+    const normalizedText = value.text.replace(/\r\n?/g, '\n');
+    const whitespace = /^(\s*)([\s\S]*?)(\s*)$/.exec(normalizedText)!;
     let result = escapeText(whitespace[2]!);
     if (result && (value.b === true || value.bold === true)) result = `**${result}**`;
     if (result && (value.it === true || value.italic === true)) result = `*${result}*`;
@@ -196,9 +204,11 @@ export function planImport(text: string, options: Layout = DEFAULT_LAYOUT): Impo
  return { notes, warnings: [...unique.values()], snapshot, count: rems.length, reportPath: normalizePath(`${layout.folder}/Import report.md`), folder: layout.folder };
 }
 export function compareSnapshots(current: Record<string, string>, previous: Record<string, string>): Changes {
+ const cur = object(current) ? current : {};
+ const prev = object(previous) ? previous : {};
  const changes: Changes = { added: [], changed: [], removed: [], unchanged: [] };
- for (const id of Object.keys(current).sort()) { if (!Object.prototype.hasOwnProperty.call(previous, id)) changes.added.push(id); else if (current[id] !== previous[id]) changes.changed.push(id); else changes.unchanged.push(id); }
- for (const id of Object.keys(previous).sort()) if (!Object.prototype.hasOwnProperty.call(current, id)) changes.removed.push(id);
+ for (const id of Object.keys(cur).sort()) { if (!Object.prototype.hasOwnProperty.call(prev, id)) changes.added.push(id); else if (cur[id] !== prev[id]) changes.changed.push(id); else changes.unchanged.push(id); }
+ for (const id of Object.keys(prev).sort()) if (!Object.prototype.hasOwnProperty.call(cur, id)) changes.removed.push(id);
  return changes;
 }
 export function importReport(plan: ImportPlan, written: string[], error?: string): string {
